@@ -561,8 +561,6 @@ select.inp{appearance:none;-webkit-appearance:none;padding-right:34px;background
 .set-sec h4{font-size:.95rem;font-weight:700;display:flex;align-items:center;gap:8px}
 .kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 12px;font-size:.9rem}
 .kv span:nth-child(odd){color:var(--ink-4)}
-.health{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:11px;border:1px solid var(--line-2);flex-wrap:wrap}
-.health.bad{background:var(--warn-bg);border-color:transparent}
 
 /* ---------- 登入畫面 ---------- */
 .gate{min-height:100vh;display:grid;place-items:center;padding:24px}
@@ -1573,7 +1571,7 @@ function header() {
     <button class="hbtn icon" data-act="undo" title="復原（Ctrl+Z）" ${UNDO.length ? "" : "disabled"}>${icon("undo")}</button>
     <button class="hbtn icon" data-act="redo" title="重做（Ctrl+Shift+Z）" ${REDO.length ? "" : "disabled"}>${icon("redo")}</button>
     <button class="hbtn icon" data-act="theme" title="切換深色／淺色">${icon(isDark() ? "sun" : "moon")}</button>
-    <button class="hbtn" data-act="settings" title="設定、資料健檢、備份">${icon("gear")}<span class="lb">設定</span></button>
+    <button class="hbtn" data-act="settings" title="設定、備份">${icon("gear")}<span class="lb">設定</span></button>
     ${user}
   </div></div>
   <nav class="shell tabs" aria-label="分頁">${tabs.join("")}</nav></header>`;
@@ -2626,13 +2624,7 @@ function doPrint(scope) {
   setTimeout(() => { try { window.print(); } catch (e) {} }, 300);
 }
 
-/* ---------- 設定、資料健檢、備份 ---------- */
-function healthInfo() {
-  const demo = D.cases.filter(isDemoCase).length + D.projects.filter(isDemoProject).length + D.history.filter(isDemoHistory).length;
-  const unused = D.cases.filter((c) => { const u = caseUsage(c); return !u.p && !u.d; }).length;
-  const untagged = uniq(D.projects.filter((p) => !p.draft && p.caseNo && !caseBy(p.caseNo)).map((p) => p.caseNo));
-  return { demo, unused, untagged };
-}
+/* ---------- 設定、備份 ---------- */
 // 舊版網站把 Firebase 設定存在每個人的瀏覽器裡；如果這台電腦有，就整理成可以直接貼進 index.html 的兩行
 function oldCloudSnippet() {
   let o = null;
@@ -2641,7 +2633,6 @@ function oldCloudSnippet() {
   return `const FIREBASE_CONFIG = ${JSON.stringify(o.config, null, 2)};\nconst TEAM_ROOM = ${JSON.stringify(o.room || "xiumin")};`;
 }
 MODALS.settings = () => {
-  const h = healthInfo();
   const u = AUTH.user;
   const sync = SYNC.mode === "local"
     ? `<div class="kv"><span>模式</span><span><b>本機模式</b>（資料只存在這台電腦的瀏覽器，不會同步）</span></div>
@@ -2652,10 +2643,6 @@ MODALS.settings = () => {
        <div><button class="btn sm" data-act="signOut">${icon("logout")}登出</button></div>`;
   return shell(`${icon("gear")}設定`, `
     <div class="set-sec"><h4>${icon("users")}帳號與同步</h4>${sync}</div>
-    <div class="set-sec"><h4>${icon("heart")}資料健檢</h4>
-      <div class="health ${h.demo ? "bad" : ""}"><span>舊版範本的示範資料（例：1450 都計道路測量）</span>${h.demo ? `<button class="btn sm danger" data-act="cleanDemo">清除 ${h.demo} 筆</button>` : '<span class="pill ok">沒有</span>'}</div>
-      <div class="health ${h.untagged.length ? "bad" : ""}"><span>有進度、卻沒有案件標籤的案號（會找不到、刪不掉）</span>${h.untagged.length ? `<button class="btn sm" data-act="fixUntagged">補上 ${h.untagged.length} 個標籤</button>` : '<span class="pill ok">沒有</span>'}</div>
-      <div class="health"><span>沒有任何進度與截止日的案件標籤</span>${h.unused ? `<button class="btn sm" data-act="caseManager" data-only="unused">查看 ${h.unused} 個</button>` : '<span class="pill ok">沒有</span>'}</div></div>
     <div class="set-sec"><h4>${icon("down")}備份</h4>
       <div class="note">建議每月匯出一次備份檔存到公司雲端。匯入會用備份檔<b>取代</b>目前全部資料（也可匯入舊版離線檔匯出的資料）。</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="exportJson">${icon("down")}匯出備份（JSON）</button>
@@ -2706,23 +2693,6 @@ async function replaceAll(docs, note) {
   }
   toast("已匯入備份");
   setTimeout(() => commit([], { action: "匯入資料", detail: note || "匯入備份檔" }), 600);
-}
-function cleanDemo() {
-  const ops = D.cases.filter(isDemoCase).map((c) => ({ col: "cases", id: c.id, val: null }))
-    .concat(D.projects.filter(isDemoProject).map((p) => ({ col: "projects", id: p.id, val: null })))
-    .concat(D.history.filter(isDemoHistory).map((h) => ({ col: "history", id: h.id, val: null })));
-  if (!ops.length) return;
-  commit(ops, { action: "清理資料", detail: `清除舊版範本的示範資料 ${ops.length} 筆` });
-  toast(`已清除 ${ops.length} 筆示範資料`);
-}
-function fixUntagged() {
-  const ops = [];
-  healthInfo().untagged.forEach((no) => {
-    const ps = D.projects.filter((p) => p.caseNo === no);
-    const c = normCase({ caseNo: no, caseName: ps[0].caseName, owners: uniq(ps.map((p) => p.member)), shade: nextShadeFor(ps[0].member), usedAt: Date.now() });
-    ops.push({ col: "cases", id: c.id, val: c });
-  });
-  if (ops.length) commit(ops, { action: "新增案件標籤", detail: `自動補上 ${ops.length} 個缺少的案件標籤` });
 }
 
 /* =========================================================
@@ -2825,8 +2795,6 @@ const ACT = {
   mtoggle(el) { snap(); const f = UI.modal.f, k = el.dataset.k, v = el.dataset.v; const a = Array.isArray(f[k]) ? f[k].slice() : []; const i = a.indexOf(v); if (i >= 0) a.splice(i, 1); else a.push(v); f[k] = a; renderModal(); },
   confirmYes() { snap(); const m = UI.modal; const chk = !!m.f.cfm; const back = m.back; UI.modal = null; m.run(chk); if (back && UI.modal === null) { UI.modal = back; renderModal(); } else if (!UI.modal) closeModal(); },
   confirmNo() { const back = UI.modal && UI.modal.back; if (back) { UI.modal = back; renderModal(); } else closeModal(); },
-  cleanDemo() { cleanDemo(); },
-  fixUntagged() { fixUntagged(); },
   exportJson() { exportJson(); },
   copyOldCfg() { const t = oldCloudSnippet(); const done = () => toast("已複製，貼到 index.html 最上面取代原本兩行"); if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, () => { const a = $("#oldcfg"); a.select(); document.execCommand("copy"); done(); }); else { const a = $("#oldcfg"); a.select(); document.execCommand("copy"); done(); } },
   importFile(el) { importFile(el); },
