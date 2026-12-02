@@ -1265,16 +1265,24 @@ async function startCloud() {
   auth.getRedirectResult().catch((e) => toast(authErr(e), "err"));
   auth.onAuthStateChanged((u) => {
     AUTH.user = u; AUTH.bindTried = false;
-    if (u) subscribe(); else { stopSub(); stopPresence(); SYNC.state = "signedout"; }
+    if (u) subscribe(); else { stopSub(); stopPresence(); clearMem(); SYNC.state = "signedout"; }
     BOOT.ready = true; renderAll();
   });
 }
 function stopSub() { if (DB.unsub) { DB.unsub(); DB.unsub = null; } }
+// 換帳號或登出時清掉畫面上的資料，不讓下一個帳號看到上一個人的資料
+function clearMem() { DB.docs = {}; DB.server = {}; DB.pending = []; rebuild(); }
 function subscribe() {
-  stopSub();
+  stopSub(); clearMem();
   SYNC.state = "connecting"; renderAll();
   let first = true;
+  // 這台電腦的離線快取：只有伺服器確認過在名單裡的帳號才顯示，名單外的帳號一律等伺服器回覆
+  const okKey = "xiumin-v2-ok-" + (AUTH.user ? AUTH.user.uid : "");
+  let ok = false;
+  try { ok = localStorage.getItem(okKey) === "1"; } catch (e) {}
   DB.unsub = DB.col.onSnapshot({ includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.fromCache && !ok) return;
+    if (!ok) { ok = true; try { localStorage.setItem(okKey, "1"); } catch (e) {} }
     const docs = {};
     snap.forEach((d) => { docs[d.id] = d.data(); });
     if (!docs.core) { if (!snap.metadata.fromCache) migrate(); return; }
@@ -1290,6 +1298,7 @@ function subscribe() {
       autoBind().then(() => startPresence());
     }
   }, (err) => {
+    if (err.code === "permission-denied") { try { localStorage.removeItem(okKey); } catch (e) {} clearMem(); }
     SYNC.state = err.code === "permission-denied" ? "denied" : "error";
     SYNC.msg = err.message; renderAll();
   });
